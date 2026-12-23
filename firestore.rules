@@ -1,0 +1,200 @@
+rules_version = '2';
+
+// RidePool security rules, shared by the iOS and web apps.
+// The API keys are public, so these rules are the real access control.
+//
+// To make someone staff or a student rep, set `role` on their users/{uid}
+// document in the Firebase console. Clients can only set `requestedRole`.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helpers ───────────────────────────────────────────────────────────
+
+    function uid() { return request.auth.uid; }
+    function doc(collection, id) {
+      return /databases/$(database)/documents/$(collection)/$(id);
+    }
+
+    // Keep in sync with isSchoolEmail() in app.js and SchoolVerifier.swift.
+    function isSchoolUser() {
+      let email = request.auth.token.email.lower();
+      return request.auth != null && (
+        email.matches('^[^@]+@([^@]+[.])?[^@.]+[.]edu$')
+        || email.matches('^[^@]+@[^@]+[.]k12[.][a-z]{2}[.]us$')
+        || email.matches('^[^@]+@[^@]+[.](sch[.]uk|ac[.]uk|edu[.]au|school[.]nz|edu[.]sg|ac[.]nz|edu[.]in|edu[.]ph|edu[.]my|edu[.]hk|edu[.]cn)$')
+        || email.matches('^[^@]+@[^@]+[.](schools|school|isd|csd|usd|sch)[.]us$')
+        || email.matches('^[^@]+@([^@]+[.])?(isd|usd|cusd|pusd|musd|busd|nusd|rusd|tusd|fcps|dcps|mcps|lausd|sfusd|cps|nycdoe|schools|schooldistrict|academy|charter)[.][^@]+$')
+        || email.matches('^[^@]+@(bsd405[.]org|everettsd[.]org|fwps[.]org|lwsd[.]org|nsd[.]org|psd401[.]net|rentonschools[.]us|seattleschools[.]org|shorelineschools[.]org|berkeley[.]net|berkeleyschools[.]net|lausd[.]net|ousd[.]org|pusd[.]us|sandi[.]net|schools[.]nyc[.]gov|austinisd[.]org|dallasisd[.]org|fortbendisd[.]com|houstonisd[.]org|northsisd[.]net|d211[.]org|d214[.]org|browardschools[.]com|dadeschools[.]net|duvalschools[.]org|ocps[.]net|pcsb[.]org|bostonpublicschools[.]org|clevelandmetroschools[.]org|mcpsmd[.]org|pgcps[.]org|philasd[.]org)$')
+      );
+    }
+
+    function me() { return get(doc('users', uid())).data; }
+    function canPost() { return me().role in ['staff', 'studentRep']; }
+    function text(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ── Users: private to their owner ─────────────────────────────────────
+
+    match /users/{userId} {
+      function validProfile() {
+        let d = request.resource.data;
+        return text(d.name, 1, 80) && text(d.school, 1, 120) && text(d.year, 0, 40)
+          && d.get('requestedRole', 'student') in ['student', 'staff', 'studentRep'];
+      }
+
+      // +10, once per request, in the same write that accepts that request.
+      function earnedCredit() {
+        let d = request.resource.data;
+        let path = doc('rideRequests', d.lastCreditRequest);
+        return changed().hasOnly(['credits', 'lastCreditRequest'])
+          && d.credits == resource.data.credits + 10
+          && get(path).data.driverUid == uid()
+          && get(path).data.status == 'pending'
+          && getAfter(path).data.status == 'accepted';
+      }
+
+      // A spend must be written together with a new redemption of equal cost.
+      function spentCredit() {
+        let d = request.resource.data;
+        let path = doc('redemptions', d.lastRedemption);
+        return changed().hasOnly(['credits', 'lastRedemption'])
+          && !exists(path)
+          && getAfter(path).data.uid == uid()
+          && d.credits == resource.data.credits - getAfter(path).data.cost
+          && d.credits >= 0;
+      }
+
+      allow get: if request.auth != null && uid() == userId;
+      allow create: if isSchoolUser() && uid() == userId
+        && request.resource.data.keys().hasOnly(
+             ['uid', 'name', 'email', 'school', 'year', 'role', 'requestedRole', 'credits'])
+        && request.resource.data.uid == userId
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'student'
+        && request.resource.data.credits == 0
+        && validProfile();
+      allow update: if isSchoolUser() && uid() == userId && (
+        (changed().hasOnly(['name', 'school', 'year', 'requestedRole']) && validProfile())
+        || earnedCredit()
+        || spentCredit()
+      );
+    }
+
+    // ── Events: posted by approved staff and student reps ─────────────────
+
+    match /events/{eventId} {
+      function validEvent() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['name', 'date', 'description', 'location',
+                                 'organizerUid', 'tags', 'colorTheme', 'isFeatured'])
+          && text(d.name, 1, 120) && text(d.location, 1, 160) && text(d.description, 0, 2000)
+          && d.date is timestamp
+          && d.tags is list && d.tags.size() <= 10
+          && d.colorTheme in ['warm', 'cool', 'hero', 'green']
+          && d.organizerUid == uid();
+      }
+
+      allow read: if isSchoolUser();
+      allow create: if isSchoolUser() && canPost() && validEvent()
+        && request.resource.data.isFeatured == false;
+      allow update: if isSchoolUser() && canPost() && validEvent()
+        && resource.data.organizerUid == uid()
+        && request.resource.data.isFeatured == resource.data.isFeatured;
+      allow delete: if isSchoolUser()
+        && (me().role == 'staff' || (canPost() && resource.data.organizerUid == uid()));
+    }
+
+    // ── Ride offers ───────────────────────────────────────────────────────
+
+    match /rideOffers/{offerId} {
+      // A rider may take exactly one seat, in the same write as their request.
+      function takesSeat() {
+        let path = doc('rideRequests', offerId + '_' + uid());
+        return changed().hasOnly(['seatsAvailable'])
+          && request.resource.data.seatsAvailable == resource.data.seatsAvailable - 1
+          && request.resource.data.seatsAvailable >= 0
+          && !exists(path) && existsAfter(path);
+      }
+
+      allow read: if isSchoolUser();
+      allow create: if isSchoolUser()
+        && request.resource.data.keys().hasOnly(['eventId', 'driverUid', 'driverName',
+             'seatsAvailable', 'totalSeats', 'notes', 'createdAt'])
+        && request.resource.data.driverUid == uid()
+        && request.resource.data.driverName == me().name
+        && exists(doc('events', request.resource.data.eventId))
+        && request.resource.data.totalSeats is int
+        && request.resource.data.totalSeats >= 1 && request.resource.data.totalSeats <= 5
+        && request.resource.data.seatsAvailable == request.resource.data.totalSeats
+        && text(request.resource.data.notes, 0, 300)
+        && request.resource.data.createdAt == request.time;
+      allow update: if isSchoolUser() && (
+        (resource.data.driverUid == uid()
+          && changed().hasOnly(['seatsAvailable', 'notes'])
+          && request.resource.data.seatsAvailable is int
+          && request.resource.data.seatsAvailable >= 0
+          && request.resource.data.seatsAvailable <= resource.data.totalSeats
+          && text(request.resource.data.notes, 0, 300))
+        || takesSeat()
+      );
+      allow delete: if isSchoolUser() && resource.data.driverUid == uid();
+    }
+
+    // ── Ride requests: visible only to the rider and the driver ───────────
+
+    match /rideRequests/{requestId} {
+      allow read: if isSchoolUser()
+        && (resource.data.fromUserUid == uid() || resource.data.driverUid == uid());
+      allow create: if isSchoolUser()
+        && requestId == request.resource.data.offerId + '_' + uid()
+        && request.resource.data.keys().hasOnly(['fromUserUid', 'fromUserName', 'driverUid',
+             'offerId', 'eventId', 'status', 'timestamp'])
+        && request.resource.data.fromUserUid == uid()
+        && request.resource.data.fromUserName == me().name
+        && request.resource.data.status == 'pending'
+        && request.resource.data.timestamp == request.time
+        && offerMatches(request.resource.data);
+      // Pending can be accepted or declined. A driver can later cancel an
+      // accepted ride, but can never re-accept, so credits are paid once.
+      allow update: if isSchoolUser() && resource.data.driverUid == uid()
+        && changed().hasOnly(['status'])
+        && ((resource.data.status == 'pending'
+              && request.resource.data.status in ['accepted', 'declined'])
+          || (resource.data.status == 'accepted'
+              && request.resource.data.status == 'declined'));
+
+      function offerMatches(d) {
+        let path = doc('rideOffers', d.offerId);
+        let offer = get(path).data;
+        return offer.driverUid == d.driverUid
+          && offer.driverUid != uid()
+          && offer.eventId == d.eventId
+          && getAfter(path).data.seatsAvailable == offer.seatsAvailable - 1;
+      }
+    }
+
+    // ── Shop redemptions ──────────────────────────────────────────────────
+
+    match /redemptions/{redemptionId} {
+      // Keep in sync with SHOP_ITEMS in app.js and ShopItem.catalog in Models.swift.
+      function price(itemId) {
+        return {'1': 150, '2': 75, '3': 30, '4': 200, '5': 300, '6': 50}[itemId];
+      }
+
+      allow read: if request.auth != null && resource.data.uid == uid();
+      allow create: if isSchoolUser()
+        && request.resource.data.keys().hasOnly(['uid', 'itemId', 'cost', 'status', 'createdAt'])
+        && request.resource.data.uid == uid()
+        && request.resource.data.cost == price(request.resource.data.itemId)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && getAfter(doc('users', uid())).data.lastRedemption == redemptionId
+        && getAfter(doc('users', uid())).data.credits == me().credits - request.resource.data.cost;
+    }
+  }
+}

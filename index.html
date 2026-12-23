@@ -51,7 +51,7 @@
     <form id="form-signup" class="auth-form hidden" onsubmit="handleSignUp(event)">
       <div class="field-group">
         <label>Full Name</label>
-        <input type="text" id="su-name" placeholder="Your Name" required />
+        <input type="text" id="su-name" placeholder="Your Name" maxlength="80" required />
       </div>
       <div class="field-group">
         <label>School Email</label>
@@ -59,7 +59,7 @@
       </div>
       <div class="field-group">
         <label>Password</label>
-        <input type="password" id="su-password" placeholder="At least 6 characters" required />
+        <input type="password" id="su-password" placeholder="At least 6 characters" minlength="6" required />
       </div>
       <div class="field-group">
         <label>School</label>
@@ -76,6 +76,7 @@
       </div>
       <div class="field-group">
         <label>Role</label>
+        <p class="field-hint">Everyone starts as a student. Staff and rep access is approved by an admin.</p>
         <div class="role-picker" id="role-picker">
           <button type="button" class="role-btn active" data-role="student" onclick="selectRole(this)">
             <span class="role-icon">🎓</span>
@@ -137,6 +138,7 @@
       </div>
       <div class="field-group">
         <label>Role</label>
+        <p class="field-hint">Everyone starts as a student. Staff and rep access is approved by an admin.</p>
         <div class="role-picker" id="ob-role-picker">
           <button type="button" class="role-btn active" data-role="student" onclick="selectObRole(this)">
             <span class="role-icon">🎓</span>

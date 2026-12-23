@@ -17,3 +17,7 @@ Pods/
 
 # Local dev Firebase config — contains real API key, never commit
 firebase-config.js
+
+# Rules tests
+node_modules/
+*-debug.log
