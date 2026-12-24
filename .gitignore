@@ -3,7 +3,6 @@
 
 # iOS / Swift
 *.swift
-!dev/art/render.swift
 *.xcodeproj/
 *.xcworkspace/
 *.pbxproj

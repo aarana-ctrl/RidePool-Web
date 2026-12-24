@@ -3,28 +3,24 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0D0E10" />
+  <meta name="theme-color" content="#050506" />
   <title>RidePool</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23050506'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M9.5 18.500H15a3.3 3.3 0 0 0 0-6.600H9a3.2 3.2 0 0 1 0-6.400h6'/%3E%3Ccircle cx='18.5' cy='5.5' r='3'/%3E%3Ccircle cx='5' cy='18.5' r='4' fill='%23ff3322' stroke='none'/%3E%3C/g%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..800&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&display=swap" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
 
 <!-- Signed out -->
 <div id="screen-auth" class="screen hidden">
-  <div class="lot"><img src="art/lot.webp" alt="" fetchpriority="high" /></div>
+  <div class="trails"><img src="art/road.webp" srcset="art/road-m.webp 1080w, art/road.webp 1800w" sizes="(max-width: 1000px) 100vw, 60vw" alt="" fetchpriority="high" /></div>
   <main class="auth">
-    <div class="brand"><svg viewBox="0 0 80 70" class="mark" aria-hidden="true">
-          <path class="mark-body" d="M16 0L64 0C75.2 0 80 14 80 30.1L80 56C80 65.1 76 70 68.8 70L49.6 70C44.8 63.7 35.2 63.7 30.4 70L11.2 70C4 70 0 65.1 0 56L0 30.1C0 14 4.8 0 16 0Z"/>
-          <path class="mark-cut" d="M26.4 2.1L53.6 2.1C57.6 2.1 61.6 6.1 61.6 10.1L61.6 18.6C61.6 22.6 57.6 26.6 53.6 26.6L26.4 26.6C22.4 26.6 18.4 22.6 18.4 18.6L18.4 10.1C18.4 6.1 22.4 2.1 26.4 2.1Z"/>
-          <path class="mark-cut" d="M3.36 39.2C7.41 32.2 18.45 34.44 21.76 39.2C18.45 43.96 7.41 46.2 3.36 39.2Z"/>
-          <path class="mark-cut" d="M76.64 39.2C72.59 32.2 61.55 34.44 58.24 39.2C61.55 43.96 72.59 46.2 76.64 39.2Z"/>
-        </svg>RidePool</div>
+    <div class="brand"><svg viewBox="0 0 24 24" class="mark" aria-hidden="true"><circle cx="5" cy="18.5" r="4"/><circle cx="18.5" cy="5.5" r="3"/><path d="M9.5 18.500H15a3.3 3.3 0 0 0 0-6.600H9a3.2 3.2 0 0 1 0-6.400h6"/></svg><span>RidePool</span></div>
 
     <form id="form-signin" class="form">
-      <h1>Get a seat to the next thing at school</h1>
+      <h1>Get a ride to the next thing at school</h1>
       <label class="field">School email<input type="email" id="si-email" autocomplete="email" required /></label>
       <label class="field">Password<input type="password" id="si-password" autocomplete="current-password" required /></label>
       <button type="submit" class="btn btn-main" id="btn-signin">Sign in</button>
@@ -75,12 +71,7 @@
 <!-- Signed in for the first time -->
 <div id="screen-onboarding" class="screen hidden">
   <main class="auth auth-alone">
-    <div class="brand"><svg viewBox="0 0 80 70" class="mark" aria-hidden="true">
-          <path class="mark-body" d="M16 0L64 0C75.2 0 80 14 80 30.1L80 56C80 65.1 76 70 68.8 70L49.6 70C44.8 63.7 35.2 63.7 30.4 70L11.2 70C4 70 0 65.1 0 56L0 30.1C0 14 4.8 0 16 0Z"/>
-          <path class="mark-cut" d="M26.4 2.1L53.6 2.1C57.6 2.1 61.6 6.1 61.6 10.1L61.6 18.6C61.6 22.6 57.6 26.6 53.6 26.6L26.4 26.6C22.4 26.6 18.4 22.6 18.4 18.6L18.4 10.1C18.4 6.1 22.4 2.1 26.4 2.1Z"/>
-          <path class="mark-cut" d="M3.36 39.2C7.41 32.2 18.45 34.44 21.76 39.2C18.45 43.96 7.41 46.2 3.36 39.2Z"/>
-          <path class="mark-cut" d="M76.64 39.2C72.59 32.2 61.55 34.44 58.24 39.2C61.55 43.96 72.59 46.2 76.64 39.2Z"/>
-        </svg>RidePool</div>
+    <div class="brand"><svg viewBox="0 0 24 24" class="mark" aria-hidden="true"><circle cx="5" cy="18.5" r="4"/><circle cx="18.5" cy="5.5" r="3"/><path d="M9.5 18.500H15a3.3 3.3 0 0 0 0-6.600H9a3.2 3.2 0 0 1 0-6.400h6"/></svg><span>RidePool</span></div>
     <form id="form-onboarding" class="form">
       <h1>Which school are you at?</h1>
       <div class="field-pair">
@@ -115,12 +106,7 @@
   <a class="skip" href="#content">Skip to content</a>
   <header id="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="#/" aria-label="RidePool, events"><svg viewBox="0 0 80 70" class="mark" aria-hidden="true">
-          <path class="mark-body" d="M16 0L64 0C75.2 0 80 14 80 30.1L80 56C80 65.1 76 70 68.8 70L49.6 70C44.8 63.7 35.2 63.7 30.4 70L11.2 70C4 70 0 65.1 0 56L0 30.1C0 14 4.8 0 16 0Z"/>
-          <path class="mark-cut" d="M26.4 2.1L53.6 2.1C57.6 2.1 61.6 6.1 61.6 10.1L61.6 18.6C61.6 22.6 57.6 26.6 53.6 26.6L26.4 26.6C22.4 26.6 18.4 22.6 18.4 18.6L18.4 10.1C18.4 6.1 22.4 2.1 26.4 2.1Z"/>
-          <path class="mark-cut" d="M3.36 39.2C7.41 32.2 18.45 34.44 21.76 39.2C18.45 43.96 7.41 46.2 3.36 39.2Z"/>
-          <path class="mark-cut" d="M76.64 39.2C72.59 32.2 61.55 34.44 58.24 39.2C61.55 43.96 72.59 46.2 76.64 39.2Z"/>
-        </svg><span>RidePool</span></a>
+      <a class="brand" href="#/" aria-label="RidePool, events"><svg viewBox="0 0 24 24" class="mark" aria-hidden="true"><circle cx="5" cy="18.5" r="4"/><circle cx="18.5" cy="5.5" r="3"/><path d="M9.5 18.500H15a3.3 3.3 0 0 0 0-6.600H9a3.2 3.2 0 0 1 0-6.400h6"/></svg><span>RidePool</span></a>
       <nav id="nav" aria-label="Main"></nav>
       <div id="topbar-end"></div>
     </div>
@@ -133,7 +119,6 @@
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
-<script src="art/cars/layout.js"></script>
 <script src="art.js"></script>
 <script src="app.js"></script>
 </body>
