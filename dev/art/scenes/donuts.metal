@@ -1,0 +1,17 @@
+#define NL 2
+#define TMAX 40.
+constant int ND=7;
+constant float4 DP[7]={float4(0,.40,0,0),float4(2.35,.40,.35,1),float4(-2.2,.40,.6,2),float4(.95,.40,-2.1,3),float4(-1.35,.40,-1.75,4),float4(3.15,.40,-1.95,5),float4(.75,1.18,-.75,6)};
+static float3 loc(int i,float3 p){ p-=DP[i].xyz; if(i==6){ p.xy=R(.18)*p.xy; p.yz=R(-.16)*p.yz; } p.xz=R(i*1.3)*p.xz; return p; }
+static float ice(float3 q,int i){ float a=atan2(q.z,q.x); float w=-.02+.055*sin(a*5+i)+.035*sin(a*9+i*2.)+.02*sin(a*17); float d=torus(q,.68,.425); return smax(d,(w-q.y)*.8,.07); }
+static float2 map(float3 p){ float2 r=float2(p.y,1); for(int i=0;i<ND;i++){ float3 q=loc(i,p); float b=length(q)-1.25; if(b>.35){ r=un(r,float2(b,2)); continue; } float d=torus(q*float3(1,1.08,1),.68,.40)*.92; r=un(r,float2(d,2)); float g=ice(q,i); r=un(r,float2(g*.85,10+i)); 
+  if(i!=1&&i!=4&&g<.12){ float a=atan2(q.z,q.x); float2 rr=float2(length(q.xz)-.68,q.y); float ph=atan2(rr.y,rr.x); // sprinkle cells on the ring
+    float na=26,np=11; float ca=floor((a+PI)/(2*PI)*na); for(int x=-1;x<2;x++)for(int y=-1;y<2;y++){ float ia=fmod(ca+x+na,na); float ip=clamp(floor((ph)/PI*np)+y,1.,np-2.); float2 id=float2(ia,ip)+i*7.; if(h2(id+9)<.42) continue; float A=(ia+.2+.6*h2(id))/na*2*PI-PI,P=(ip+.2+.6*h2(id+3))/np*PI; float3 er=float3(cos(A),0,sin(A)),nn=er*cos(P)+float3(0,1,0)*sin(P); float3 c=er*.68+nn*.445; float3 t1=float3(-sin(A),0,cos(A)),t2=cross(nn,t1); float an=h2(id+5)*PI; float3 t=t1*cos(an)+t2*sin(an); r=un(r,float2(cap(q,c-t*.052,c+t*.052,.0215)*.9,30+floor(h2(id+6)*4.99))); } }
+  if(i==1&&g<.15){ float a=atan2(q.z,q.x); float x=length(q.xz)-.68; float z=abs(x-.27*sin(a*11)); r=un(r,float2(max((length(float2(z*.55,torus(q,.68,.425)))-.036),-q.y+.08)*.6,20)); } } return r; }
+static Mat material(float id,float3 p,thread float3& n,constant U& u){ Mat m; if(id<1.5){ float2 q=p.xz; float f=fbm(float3(q*.55,1)); float v=abs(fbm(float3(q*.5+f*2.2,5))-.5); m.alb=mix(float3(.12,.12,.135),float3(.028,.03,.038),smoothstep(.0,.05,v)); m.alb=mix(m.alb,float3(.5),.5*smoothstep(.012,.0,v)*smoothstep(.4,.6,f)); m.rough=.17; return m; }
+ if(id<2.5){ int i=0; float b=1e9; for(int k=0;k<ND;k++){ float d=length(p-DP[k].xyz); if(d<b){ b=d; i=k; } } float3 q=loc(i,p); float ring=smoothstep(.13,.0,abs(q.y+.0)); m.alb=mix(float3(.62,.30,.10),float3(.88,.66,.36),ring)*(.82+.3*fbm(q*7)); m.rough=.6; n=normalize(n+.12*(float3(vn(q*24),vn(q*24+5),vn(q*24+9))-.5)); m.sss=.2; return m; }
+ if(id<19.5){ int i=int(id-9.5); float3 c[7]={float3(.90,.25,.36),float3(.085,.030,.014),float3(.93,.86,.76),float3(.96,.62,.10),float3(.62,.27,.07),float3(.80,.17,.28),float3(.93,.88,.80)}; m.alb=c[i]; m.rough=.13; m.spec=.05; m.sss=.15; return m; } if(id<25){ m.alb=float3(.93,.88,.8); m.rough=.2; return m; }
+ int k=int(id-29.5); float3 c[5]={float3(.95,.93,.9),float3(.98,.65,.03),float3(.88,.09,.12),float3(.10,.36,.85),float3(.97,.36,.55)}; m.alb=c[k]; m.rough=.25; return m; }
+static float3 env(float3 d,constant U& u){ return mix(float3(.035,.028,.03),float3(.12,.13,.17),saturate(d.y))+float3(1.,.75,.5)*1.4*smoothstep(.12,.0,abs(d.y-.34))*smoothstep(.25,.75,-d.z)*step(.35,fract(d.x*2.6)); }
+static Light light(int i,constant U& u){ if(i==0) return area(float3(-5.5,6.5,-4),float3(0,.3,0),2.3,2.3,float3(1.,.88,.74)*15,true); return area(float3(6,4,4),float3(0,.3,0),1.6,1.6,float3(.62,.75,1.)*4,true); }
+static Cam camera(constant U& u){ return shot(float3(-.9,3.5,6.3),float3(.45,.42,-.35),36,6.9,.15); }

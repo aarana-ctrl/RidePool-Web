@@ -1,0 +1,6 @@
+fin/
+out/
+render
+layout.swift
+__pycache__/
+*.log

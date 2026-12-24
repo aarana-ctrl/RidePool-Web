@@ -2,7 +2,7 @@
   "firestore": { "rules": "firestore.rules" },
   "hosting": {
     "public": ".",
-    "ignore": ["firebase.json", "firestore.rules", "tests/**", "**/.*", "**/node_modules/**"],
+    "ignore": ["firebase.json", "firestore.rules", "tests/**", "dev/**", "**/.*", "**/node_modules/**"],
     "rewrites": [
       { "source": "**", "destination": "/index.html" }
     ]

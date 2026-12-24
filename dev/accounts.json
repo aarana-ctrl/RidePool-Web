@@ -1,0 +1,12 @@
+{
+  "note": "Local emulator only. These accounts do not exist on the live site.",
+  "password": "cedar-valley-1",
+  "accounts": [
+    { "key": "student",   "email": "student@demo-high.edu",   "name": "Ava Tran",    "year": "Junior",          "role": "student",    "requestedRole": "student",    "credits": 45,  "about": "Student. Rides booked, waiting and declined" },
+    { "key": "driver",    "email": "driver@demo-high.edu",    "name": "Marcus Webb", "year": "Senior",          "role": "student",    "requestedRole": "student",    "credits": 240, "about": "Driver. Requests to answer, credits to spend" },
+    { "key": "organizer", "email": "organizer@demo-high.edu", "name": "Priya Nair",  "year": "Senior",          "role": "studentRep", "requestedRole": "studentRep", "credits": 90,  "about": "Event organizer. Can post events" },
+    { "key": "staff",     "email": "staff@demo-high.edu",     "name": "Dana Okafor", "year": "Faculty / Staff", "role": "staff",      "requestedRole": "staff",      "credits": 0,   "about": "Staff. Can post events" },
+    { "key": "pending",   "email": "pending@demo-high.edu",   "name": "Theo Lind",   "year": "Sophomore",       "role": "student",    "requestedRole": "studentRep", "credits": 10,  "about": "Asked to be a club organizer, not approved yet" },
+    { "key": "new",       "email": "new@demo-high.edu",       "name": "Leo Park",    "year": "Freshman",        "role": "student",    "requestedRole": "student",    "credits": 0,   "about": "Brand-new student. Nothing booked" }
+  ]
+}

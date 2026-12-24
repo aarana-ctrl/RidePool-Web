@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "firebase emulators:exec --config ../firebase.json --project demo-ridepool --only firestore \"node --test\""
+    "test": "firebase emulators:exec --config ../firebase.json --project demo-ridepool --only firestore \"node --test\"",
+    "demo": "firebase emulators:exec --config ../firebase.json --project project-ridepool --only auth,firestore \"node ../dev/start.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",
