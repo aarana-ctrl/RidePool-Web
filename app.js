@@ -51,6 +51,7 @@ const state = {
   offer:     NEW_OFFER(),
   pick:      null,   // the car chosen on an event page
   confirm:   null,   // the action waiting for a second tap
+  more:      {},     // lists opened with "See more": { past, inbox }
   editing:   false,
 };
 
@@ -252,6 +253,7 @@ const PAGES = {
   new:     { title: 'Post an event', render: renderComposer },
   rides:   { title: 'My rides',    render: renderRides,   tab: 'My rides' },
   inbox:   { title: 'Inbox',       render: renderInbox,   tab: 'Inbox' },
+  all:     { title: 'All events',  render: renderAll },
   rewards: { title: 'Rewards',     render: renderRewards, tab: 'Rewards' },
   me:      { title: 'You',         render: renderMe,      tab: 'You' },
 };
@@ -278,6 +280,7 @@ function readRoute() {
 window.addEventListener('hashchange', event => {
   if (!state.profile || $('screen-app').classList.contains('hidden')) return;
   scrollFor[new URL(event.oldURL).hash] = window.scrollY;
+  if (state.view === 'events' || state.view === 'all') lastList = state.view === 'all' ? '#/all' : '#/';
   const swap = () => {
     readRoute();
     Object.assign(state, { confirm: null, editing: false, offer: NEW_OFFER(), pick: null });
@@ -333,12 +336,11 @@ function rerender() {
 function renderTopbar() {
   const waiting = state.received.filter(r => r.status === 'pending' && isUpcoming(eventFor(r))).length;
   $('nav').innerHTML = Object.entries(PAGES).filter(([, p]) => p.tab).map(([key, p]) => `
-    <a href="#/${key === 'events' ? '' : key}" ${state.view === key ? 'aria-current="page"' : ''}>
+    <a href="#/${key === 'events' ? '' : key}" ${state.view === key || (key === 'events' && state.view === 'all') ? 'aria-current="page"' : ''}>
       ${icon(key)}${p.tab}${key === 'inbox' && waiting ? `<b class="count" aria-label="${waiting} waiting">${waiting}</b>` : ''}
     </a>`).join('');
   $('topbar-end').innerHTML = `
-    <a class="credits num" href="#/rewards"><b data-credits>${shownCredits ?? state.profile.credits}</b> <span>credits</span></a>
-    ${canPostEvents() ? `<a class="btn btn-main" href="#/new" aria-label="Post an event">${icon('plus')}<span class="post-label">Post event</span></a>` : ''}`;
+    ${canPostEvents() ? `<a class="btn btn-line" href="#/new" aria-label="Post an event">${icon('plus')}<span class="post-label">Post event</span></a>` : ''}`;
 }
 
 // Credits roll to their new value, so earning and spending are both visible.
@@ -364,11 +366,11 @@ function countCredits() {
 // A route draws itself the first time it's seen, and again when the ride goes
 // from asked to certain. Live data re-renders the page, so remember when.
 const routesSeen = new Map();
-function liveRoute(offer, event, { sure, from }) {
+function liveRoute(offer, from, to, sure) {
   const now = performance.now(), last = routesSeen.get(offer.id);
   if (last?.sure !== sure) routesSeen.set(offer.id, { sure, at: now });
   const drawnFor = now - routesSeen.get(offer.id).at;
-  return route({ sure, from, to: { title: event.location, sub: fmtTime(event.date) }, drawnFor: drawnFor < 1200 ? drawnFor : null });
+  return route({ sure, from, to, drawnFor: drawnFor < 1200 ? drawnFor : null });
 }
 
 // Same idea for seats: only a seat that just changed pops in.
@@ -378,16 +380,6 @@ function liveSeats(offer, seats) {
   const next = seats.map((s, i) => last?.[i]?.state === s ? last[i] : { state: s, at: last ? now : -Infinity });
   seatHistory.set(offer.id, next);
   return seatDots(seats, `${offer.seatsAvailable} of ${plural(offer.totalSeats, 'seat')} open`, i => now - next[i].at < 500);
-}
-
-// Other riders are private, so someone else's car only shows seats as taken.
-function seatsForRider(offer, mine) {
-  const holding = mine && mine.status !== 'declined';
-  const taken = Math.max(offer.totalSeats - offer.seatsAvailable - (holding ? 1 : 0), 0);
-  const seats = holding ? [mine.status === 'accepted' ? 'you' : 'you-waiting'] : [];
-  seats.push(...Array(taken).fill('taken'));
-  while (seats.length < offer.totalSeats) seats.push('open');
-  return seats.slice(0, offer.totalSeats);
 }
 
 function seatsForDriver(offer) {
@@ -402,18 +394,13 @@ function ridersFor(offerId) {
     .sort((a, b) => (a.status === 'pending') - (b.status === 'pending') || toDate(a.timestamp) - toDate(b.timestamp));
 }
 
-// How I'm getting there, as a route plus one line that says where it stands.
-function myRoute(event, { kind, offer }) {
-  const name = firstName(offer.driverName) || 'Your driver';
-  if (kind === 'driving') {
-    const riders = ridersFor(offer.id), waiting = riders.filter(r => r.status === 'pending').length;
-    const names = riders.filter(r => r.status === 'accepted').map(r => firstName(r.fromUserName));
-    return `${liveRoute(offer, event, { sure: true, from: { title: 'You', sub: offer.notes } })}
-      <p class="who">${names.length ? `You're driving ${esc(listNames(names))}` : "You're driving"}${waiting ? `. ${plural(waiting, 'person is', 'people are')} waiting for your answer` : ''}</p>`;
-  }
-  const sure = kind === 'accepted';
-  return `${liveRoute(offer, event, { sure, from: { title: name, sub: offer.notes || 'No pickup note yet' } })}
-    <p class="who">${sure ? `You're riding with ${esc(name)}` : `Waiting for ${esc(name)} to answer`}</p>`;
+// How I'm going at one end of the line, where at the other.
+const myRoute = (event, plan) => liveRoute(plan.offer, planStatus(plan), event.location, plan.kind !== 'pending');
+
+function planStatus({ kind, offer }) {
+  if (kind === 'driving') return "You're driving";
+  const name = firstName(offer.driverName) || 'your driver';
+  return kind === 'accepted' ? `Riding with ${name}` : `Waiting for ${name}`;
 }
 
 // Long names get a smaller size, so they never push the ride off the screen.
@@ -424,23 +411,29 @@ const bigTitle = name => `<h1 ${name.length > 24 ? 'class="long"' : ''}>${esc(na
 const TAGS = ['Dance', 'Social', 'Cultural', 'Food', 'Tech', 'Club', 'Sports', 'Arts', 'Exhibition', 'Academic'];
 
 function renderEvents() {
-  return `${nextUp()}
-    <div class="wrap under-photo">
-      ${waitingPanel()}
-      <div class="filters ${state.filter.open || state.filter.tag || state.filter.seats !== 'all' ? 'open' : ''}" role="search">
-        <label class="search">${icon('search')}<input type="search" id="find" placeholder="Search events or places" aria-label="Search events" value="${esc(state.filter.query)}" /></label>
-        <button type="button" class="filters-toggle" data-action="toggle-filters" data-key="filters" aria-label="Filters" aria-expanded="${!!state.filter.open}">${icon('filter')}</button>
-        <select id="find-seats" aria-label="Rides">
-          ${[['all', 'Any ride'], ['open', 'Seats open'], ['none', 'Needs a driver']].map(([key, label]) =>
-            `<option value="${key}" ${state.filter.seats === key ? 'selected' : ''}>${label}</option>`).join('')}
-        </select>
-        <select id="find-tag" aria-label="Kind of event">
-          <option value="">Any kind</option>
-          ${TAGS.map(t => `<option ${t === state.filter.tag ? 'selected' : ''}>${t}</option>`).join('')}
-        </select>
-      </div>
-      <div id="agenda">${agenda()}</div>
-    </div>`;
+  const top = nextUp();
+  const rest = state.events.filter(e => isUpcoming(e) && e.id !== top?.event.id);
+  return `${hero(top)}
+    <div class="wrap under-photo">${rest.length ? `<section class="agenda-group"><h2>Coming up</h2>
+      <div><ul class="rows">${rest.slice(0, 4).map(e => `<li>${eventRow(e)}</li>`).join('')}</ul>
+      <a class="btn btn-line see-all" href="#/all">See all events</a></div></section>` : ''}</div>`;
+}
+
+function renderAll() {
+  const { query, seats, tag } = state.filter;
+  return `<div class="wrap page"><a class="back" href="#/">${icon('back')}Events</a><h1>All events</h1>
+    <div class="filters" role="search">
+      <label class="search">${icon('search')}<input type="search" id="find" placeholder="Event or place" aria-label="Search events" value="${esc(query)}" /></label>
+      <select id="find-seats" aria-label="Rides">
+        ${[['all', 'Any ride'], ['open', 'Seats open'], ['none', 'Needs a driver']].map(([key, label]) =>
+          `<option value="${key}" ${seats === key ? 'selected' : ''}>${label}</option>`).join('')}
+      </select>
+      <select id="find-tag" aria-label="Kind of event">
+        <option value="">Any kind</option>
+        ${TAGS.map(t => `<option ${t === tag ? 'selected' : ''}>${t}</option>`).join('')}
+      </select>
+    </div>
+    <div id="agenda">${agenda()}</div></div>`;
 }
 
 function agenda() {
@@ -449,65 +442,55 @@ function agenda() {
   }
   const { query, seats, tag } = state.filter;
   const words = query.toLowerCase().trim();
-  const upcoming = state.events.filter(isUpcoming);
-  const shown = upcoming.filter(e =>
-    (!words || `${e.name} ${e.location}`.toLowerCase().includes(words))
+  const shown = state.events.filter(e => isUpcoming(e)
+    && (!words || `${e.name} ${e.location}`.toLowerCase().includes(words))
     && (!tag || (e.tags || []).includes(tag))
     && (seats === 'all' || (seats === 'open' ? openSeats(e.id) > 0 : offersFor(e.id).length === 0)));
 
-  if (!upcoming.length) return `<div class="empty"><h2>Nothing on the calendar yet</h2>
-    <p>${canPostEvents() ? 'You can post the first one, and people will be able to offer rides to it.' : 'When a club or the school posts an event, it shows up here.'}</p>
-    ${canPostEvents() ? '<a class="btn btn-main" href="#/new">Post an event</a>' : ''}</div>`;
   if (!shown.length) return `<div class="empty"><h2>No events match</h2><p>Try a shorter search, or look at everything.</p>
-    <button class="btn btn-line" data-action="clear-filter">Show all ${upcoming.length} events</button></div>`;
+    <button class="btn btn-line" data-action="clear-filter">Show all events</button></div>`;
 
   return [['This week', 7], ['This month', 30], ['Later', Infinity]].map(([title, limit], i, all) =>
     [title, shown.filter(e => { const d = daysAway(toDate(e.date)); return d < limit && d >= (all[i - 1]?.[1] ?? -Infinity); })])
     .filter(([, events]) => events.length)
     .map(([title, events]) => `<section class="agenda-group"><h2>${title}</h2><ul class="rows">${events.map(e =>
-      `<li>${eventRow(e, `${fmtDay(e.date)} at ${fmtTime(e.date)}`, seatSummary(e), e.location)}</li>`).join('')}</ul></section>`).join('');
+      `<li>${eventRow(e)}</li>`).join('')}</ul></section>`).join('');
 }
 
-// One line about an event: photo, name, a detail, and where your ride stands.
-function eventRow(e, detail, [text, cls = ''] = [], place) {
+// Photo, name and day. Something at the end only when the ride is yours.
+function eventRow(e, [text, cls = ''] = myStatus(e)) {
   return `<a class="row" href="#/event/${encodeURIComponent(e.id)}">
-    <div class="row-photo ${e.id === state.eventId ? 'vt-photo' : ''}">${eventArt(e, '148px')}</div>
-    <div class="row-text"><h3>${esc(e.name)}</h3><p>${detail}</p>${place ? `<p>${esc(place)}</p>` : ''}</div>
-    ${text ? `<span class="row-end ${cls}">${text}</span>` : ''}</a>`;
+    <div class="row-photo ${e.id === state.eventId ? 'vt-photo' : ''}">${eventArt(e, '120px')}</div>
+    <div class="row-text"><h3>${esc(e.name)}</h3><p>${fmtDay(e.date)}</p></div>
+    ${text ? `<span class="row-end ${cls}">${esc(text)}</span>` : ''}</a>`;
 }
 
-function seatSummary(e) {
-  const plan = myPlan(e.id), name = esc(firstName(plan?.driverName));
-  if (plan?.kind === 'driving')  return ["You're driving", 'yours'];
-  if (plan?.kind === 'accepted') return [`Riding with ${name}`, 'yours'];
-  if (plan?.kind === 'pending')  return [`Asked ${name}`, 'yours maybe'];
-  const cars = offersFor(e.id), open = openSeats(e.id);
-  if (!cars.length) return ['Needs a driver', 'need'];
-  if (!open) return [cars.length > 1 ? `All ${cars.length} cars are full` : 'The only car is full'];
-  return [`${plural(open, 'seat')} open`];
+// Two lines of text, for things you only need to skim.
+const lineRow = (e, title, detail) => `<a class="line-row" href="#/event/${encodeURIComponent(e.id)}"><h3>${esc(title)}</h3><p>${esc(detail)}</p></a>`;
+
+function myStatus(e) {
+  const mine = myPlan(e.id);
+  return mine ? [planStatus(mine), mine.kind === 'pending' ? 'yours maybe' : 'yours'] : [];
 }
 
-// The next thing you're going to and how you get there.
+// The next thing you're going to, or the next one you could get to.
 function nextUp() {
-  const title = '<div class="home-title" aria-hidden="true">Events</div>';
-  if (!state.eventsLoaded) return `<section class="hero"><h1 class="skip">Events</h1><div class="hero-photo"><div class="bone" style="height:100%;border-radius:0"></div></div></section>`;
   const upcoming = state.events.filter(isUpcoming);
-  const event = upcoming.find(e => ['driving', 'accepted'].includes(myPlan(e.id)?.kind));
-  const pick = event || upcoming.find(e => openSeats(e.id) > 0) || upcoming[0];
-  if (!pick) return `<div style="height:calc(var(--bar) + 20px)"></div>${title}`;
-  const open = openSeats(pick.id);
-  return `<a class="hero-link" href="#/event/${encodeURIComponent(pick.id)}"><section class="hero">
-    <div class="hero-photo ${pick.id === state.eventId ? 'vt-photo' : ''}">${eventArt(pick, '100vw')}</div>${title}
-    <div class="wrap">${bigTitle(pick.name)}<p class="when">${fmtWhen(pick.date)}</p>
-      ${event ? myRoute(event, myPlan(event.id))
-        : `<p class="who">${open ? `${plural(open, 'seat')} open` : 'Nobody is driving yet'}</p><span class="btn btn-main">${open ? "See who's driving" : 'Offer the first ride'}</span>`}</div></section></a>`;
+  const mine = upcoming.find(e => ['driving', 'accepted'].includes(myPlan(e.id)?.kind));
+  const event = mine || upcoming.find(e => openSeats(e.id) > 0) || upcoming[0];
+  return event && { event, plan: mine && myPlan(mine.id) };
 }
 
-function waitingPanel() {
-  const waiting = pendingAsks();
-  if (!waiting.length) return '';
-  return `<section class="section"><h2 class="lines-title">Asking you for a seat</h2>${waiting.slice(0, 3).map(r => askRow(r, true)).join('')}
-    ${waiting.length > 3 ? `<p style="padding-top:12px"><a class="link" href="#/inbox">See all ${waiting.length}</a></p>` : ''}</section>`;
+function hero(top) {
+  if (!state.eventsLoaded) return `<section class="hero"><h1 class="skip">Events</h1><div class="hero-photo"><div class="bone" style="height:100%;border-radius:0"></div></div></section>`;
+  if (!top) return `<div class="wrap page"><div class="empty"><h1>Nothing on the calendar yet</h1>
+    <p>${canPostEvents() ? 'You can post the first one, and people will be able to offer rides to it.' : 'When a club or the school posts an event, it shows up here.'}</p>
+    ${canPostEvents() ? '<a class="btn btn-main" href="#/new">Post an event</a>' : ''}</div></div>`;
+  const { event, plan } = top;
+  return `<a class="hero-link" href="#/event/${encodeURIComponent(event.id)}"><section class="hero">
+    <div class="hero-photo ${event.id === state.eventId ? 'vt-photo' : ''}">${eventArt(event, '100vw')}</div>
+    <div class="wrap">${bigTitle(event.name)}<p class="when">${fmtWhen(event.date)}</p>
+      ${plan ? myRoute(event, plan) : `<span class="btn btn-main">${openSeats(event.id) ? "See who's driving" : 'Offer the first ride'}</span>`}</div></section></a>`;
 }
 
 function pendingAsks() {
@@ -516,16 +499,11 @@ function pendingAsks() {
 }
 
 function askRow(r, withEvent) {
-  const asked = fmtRelative(r.timestamp).toLowerCase(), name = esc(firstName(r.fromUserName) || 'this person');
-  return `<div class="ask">
-    <div class="person" aria-hidden="true">${esc(initials(r.fromUserName))}</div>
-    <div><h3>${esc(r.fromUserName || 'Someone')}</h3>
-      <p>${withEvent ? `${esc(eventFor(r)?.name || 'An event')}, ${asked}` : `Asked ${asked}`}</p></div>
-    ${r.status === 'pending'
-      ? `<div class="ask-answer"><button class="btn btn-main" data-action="accept" data-id="${esc(r.id)}" aria-label="Accept ${name}">Accept</button>
-         <button class="btn btn-line" data-action="decline" data-id="${esc(r.id)}" aria-label="Decline ${name}">Decline</button></div>`
-      : `<div class="ask-state ${r.status === 'accepted' ? '' : 'no'}">${r.status === 'accepted' ? 'Riding with you' : 'Declined'}</div>`}
-  </div>`;
+  const name = esc(firstName(r.fromUserName) || 'this person');
+  return `<div class="ask"><div><h3>${esc(r.fromUserName || 'Someone')}</h3>
+      <p>${r.status === 'accepted' ? 'Riding with you' : `Wants a seat${withEvent ? ` to ${esc(eventFor(r)?.name || 'an event')}` : ''}`}</p></div>
+    ${r.status === 'pending' ? `<div class="ask-answer"><button class="btn btn-main" data-action="accept" data-id="${esc(r.id)}" aria-label="Accept ${name}">Accept</button>
+      <button class="btn btn-quiet" data-action="decline" data-id="${esc(r.id)}" aria-label="Decline ${name}">Decline</button></div>` : ''}</div>`;
 }
 
 // ── Slide to confirm ──────────────────────────────────────────────────────
@@ -618,22 +596,22 @@ function shake(el) {
 
 // ── Page: one event ───────────────────────────────────────────────────────
 
+let lastList = '#/';   // where Back goes
 function renderEvent() {
   const e = state.events.find(ev => ev.id === state.eventId);
-  const back = `<a class="back" href="#/">${icon('back')}Events</a>`;
+  const back = `<a class="back" href="${lastList}">${icon('back')}${lastList === '#/all' ? 'All events' : 'Events'}</a>`;
   if (!e) return state.eventsLoaded
     ? `<div class="wrap page">${back}<div class="empty"><h2>This event isn't here any more</h2><p>It may have been removed by whoever posted it.</p></div></div>`
     : `<section class="hero hero-event"><div class="hero-photo"><div class="bone" style="height:100%;border-radius:0"></div></div></section>`;
 
   const past = !isUpcoming(e), plan = myPlan(e.id);
   return `<section class="hero hero-event"><div class="hero-photo vt-photo">${eventArt(e, '(max-width: 700px) 160vw, 100vw')}</div>
-      <div class="wrap">${back}${bigTitle(e.name)}<p class="when">${fmtWhen(e.date)}<br>${esc(e.location)}</p></div></section>
+      <div class="wrap">${back}${bigTitle(e.name)}<p class="when">${fmtWhen(e.date)}${plan ? '' : `<br>${esc(e.location)}`}</p></div></section>
     <div class="wrap under-photo"><div class="columns">
-      <div>${plan ? yourRide(e, plan, past) : ''}${carsGoing(e, plan, past)}</div>
+      ${plan ? yourRide(e, plan, past) : past ? '' : carsGoing(e)}
       <aside class="about">
-        <h2>About</h2>
-        <p>${esc(e.description) || 'No details yet.'}</p>
-        ${past || plan ? '' : `<button class="btn btn-line" data-action="calendar" data-id="${esc(e.id)}">Add to calendar</button>`}
+        ${e.description ? `<h2>About</h2><p>${esc(e.description)}</p>` : ''}
+        ${past ? '' : `<button class="btn btn-quiet" data-action="calendar" data-id="${esc(e.id)}">Add to calendar</button>`}
       </aside>
     </div></div>`;
 }
@@ -645,60 +623,47 @@ function yourRide(e, plan, past) {
   const confirming = state.confirm === `remove-offer:${offer.id}`;
   return `<section class="your-ride" aria-label="Your ride">
     ${myRoute(e, plan)}
-    <p style="margin-top:12px">${liveSeats(offer, kind === 'driving' ? seatsForDriver(offer) : seatsForRider(offer, plan.request))}
-      <span class="muted" style="margin-left:10px">${offer.seatsAvailable ? `${plural(offer.seatsAvailable, 'seat')} open` : 'Every seat is taken'}</span></p>
+    ${offer.notes ? `<p class="pickup">${esc(offer.notes)}</p>` : ''}
+    ${kind === 'driving' ? `<p class="seat-line">${liveSeats(offer, seatsForDriver(offer))}<span class="muted">${offer.seatsAvailable ? `${plural(offer.seatsAvailable, 'seat')} open` : 'Every seat is taken'}</span></p>` : ''}
     ${riders.length ? `<div class="asks">${[...riders].sort((a, b) => (b.status === 'pending') - (a.status === 'pending')).map(r => askRow(r)).join('')}</div>` : ''}
-    ${past ? '' : `<div class="actions">
-      <button class="btn ${kind === 'accepted' ? 'btn-main' : 'btn-line'}" data-action="calendar" data-id="${esc(e.id)}">Add to calendar</button>
-      ${kind === 'driving' ? `<button class="btn ${confirming ? 'btn-danger' : 'btn-line'}" data-action="remove-offer" data-id="${esc(offer.id)}" data-key="remove-offer">
-        ${confirming ? (riders.length ? `Yes, cancel on ${plural(riders.length, 'rider')}` : 'Yes, cancel my car') : "I can't drive any more"}</button>` : ''}</div>`}
+    ${kind === 'driving' && !past ? `<button class="btn ${confirming ? 'btn-danger' : 'btn-quiet'}" data-action="remove-offer" data-id="${esc(offer.id)}" data-key="remove-offer">
+        ${confirming ? (riders.length ? `Yes, cancel on ${plural(riders.length, 'rider')}` : 'Yes, cancel my car') : "I can't drive any more"}</button>` : ''}
   </section>`;
 }
 
-function carsGoing(e, plan, past) {
-  const said = o => sentFor(o.id)?.status;
-  const cars = rankOffers(offersFor(e.id).filter(o => o !== plan?.offer))
-    .sort((a, b) => (said(a) === 'declined') - (said(b) === 'declined') || !a.seatsAvailable - !b.seatsAvailable);
-  const free = plan || past ? [] : cars.filter(o => o.seatsAvailable && !said(o));
-  const canOffer = !plan && !past;
-  if (canOffer && (state.offer.open || !cars.length)) return offerForm(e, cars.length);
-  if (!cars.length) return '';
-
+// Only cars you could still get into.
+function carsGoing(e) {
+  if (state.offer.open) return offerForm(e);
+  const name = o => firstName(o.driverName) || 'The driver';
+  const all = offersFor(e.id), free = rankOffers(all.filter(o => o.seatsAvailable && !sentFor(o.id)));
+  if (!free.length) {
+    const no = all.find(o => sentFor(o.id)?.status === 'declined');
+    return `<section><h2>${!all.length ? 'Nobody is driving yet' : no ? `${esc(name(no))} couldn't take you` : 'Every car is full'}</h2>
+      <button class="btn btn-main" data-action="open-offer">Offer a ride</button></section>`;
+  }
   const chosen = free.find(o => o.id === state.pick) || free[0];
-  const name = o => firstName(o.driverName) || 'the driver';
-  const row = o => {
-    const open = o.seatsAvailable;
-    const inside = `<span><b>${esc(o.driverName || 'Driver')}</b>${o.notes ? `<small>${esc(o.notes)}</small>` : ''}</span>
-      <span>${liveSeats(o, seatsForRider(o, sentFor(o.id)))}<small>${said(o) === 'declined' ? "Couldn't take you" : open ? `${open} open` : 'Full'}</small></span>`;
-    return free.includes(o)
-      ? `<button type="button" class="car" role="radio" aria-checked="${o === chosen}" data-action="pick-car" data-id="${esc(o.id)}" data-key="car-${esc(o.id)}">${inside}</button>`
-      : `<div class="car">${inside}</div>`;
-  };
   return `<section>
-    <div class="cars-head"><h2>${plan ? 'Other cars' : past ? 'Cars that went' : 'Cars going'}</h2>
-      ${canOffer ? '<button class="btn btn-line" data-action="open-offer">Offer a ride</button>' : ''}</div>
-    <div class="cars ${free.length ? 'choosing' : ''}" ${free.length ? 'role="radiogroup" aria-label="Choose a car"' : ''}>${cars.map(row).join('')}</div>
-    ${chosen ? slider({ action: 'request-ride', id: chosen.id, label: `Slide to ask ${name(chosen)}`, done: `${name(chosen)} has your request`, name: `Ask ${name(chosen)} for a seat` })
-      : canOffer ? '<p class="why">No seats left right now. If you have a car, you could offer one.</p>' : ''}
+    <h2>Who's driving</h2>
+    <div class="cars" role="radiogroup" aria-label="Choose a car">${free.map(o => `<button type="button" class="car" role="radio" aria-checked="${o === chosen}" data-action="pick-car" data-id="${esc(o.id)}" data-key="car-${esc(o.id)}">
+      <span><b>${esc(o.driverName || 'Driver')}</b>${o.notes ? `<small>${esc(o.notes)}</small>` : ''}</span><span class="num">${o.seatsAvailable} open</span></button>`).join('')}</div>
+    ${slider({ action: 'request-ride', id: chosen.id, label: `Slide to ask ${name(chosen)}`, done: `${name(chosen)} has your request`, name: `Ask ${name(chosen)} for a seat` })}
+    <button class="btn btn-quiet" data-action="open-offer">Offer a ride instead</button>
   </section>`;
 }
 
-function offerForm(e, others) {
+function offerForm(e) {
   const { seats, note } = state.offer;
   return `<form class="offer" data-form="offer" data-id="${esc(e.id)}">
-      <h2>${others ? 'Offer seats in your car' : 'Nobody is driving yet. Can you?'}</h2>
+      <h2>Offer a ride</h2>
       <div class="form">
         <fieldset><legend>How many people can you take?</legend>
           <div class="seat-count">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-action="offer-seats" data-id="${n}" data-key="offer-${n}" aria-pressed="${n === seats}" aria-label="${plural(n, 'seat')}">${n}</button>`).join('')}</div></fieldset>
         <label class="field">Where and when you're leaving<input type="text" id="offer-note" maxlength="300" placeholder="Student lot, 6:15" autocomplete="off" value="${esc(note)}" /></label>
-        <div id="offer-route">${offerRoute(e)}</div>
       </div>
       <div class="actions"><button class="btn btn-main" type="submit">Offer ${plural(seats, 'seat')}</button>
-        ${others ? '<button class="btn btn-line" type="button" data-action="close-offer">Not now</button>' : ''}</div>
+        <button class="btn btn-quiet" type="button" data-action="close-offer">Not now</button></div>
     </form>`;
 }
-const offerRoute = e => route({ sure: false, from: { title: 'You', sub: state.offer.note || 'Your pickup note' }, to: { title: e.location, sub: fmtTime(e.date) } });
-
 // ── Page: my rides ────────────────────────────────────────────────────────
 
 function renderRides() {
@@ -709,46 +674,40 @@ function renderRides() {
   const upcoming = trips.filter(t => isUpcoming(t.event));
   const past = trips.filter(t => !isUpcoming(t.event) && (!t.request || t.request.status === 'accepted')).reverse();
 
+  const kind = t => !t.request ? 'driving' : t.offer && t.request.status !== 'declined' ? t.request.status : null;
+  const next = upcoming.find(kind);   // the big photo goes to a ride you still have
+  const rest = upcoming.filter(t => t !== next);
+  const status = t => kind(t) ? myStatus(t.event) : [t.offer ? `${firstName(t.offer.driverName)} couldn't take you` : 'That ride was cancelled'];
+
   return `<div class="wrap page"><h1>My rides</h1>
-    ${upcoming.length ? upcoming.map(tripRow).join('') : `<div class="empty"><h2>No rides coming up</h2>
-      <p>Ask for a seat, or offer the empty ones in your car. You earn 10 credits for each person you drive.</p><a class="btn btn-main" href="#/">Find an event</a></div>`}
-    ${past.length ? `<section class="section"><h2>Past rides</h2>${past.map(({ event, request, offer }) =>
-      eventRow(event, fmtDate(event.date), [request ? `Rode with ${esc(firstName(offer?.driverName) || 'someone')}` : `Drove ${plural(ridersFor(offer.id).length, 'person', 'people')}`])).join('')}</section>` : ''}</div>`;
+    ${upcoming.length ? '' : `<div class="empty"><h2>No rides coming up</h2>
+      <p>Ask for a seat, or offer the empty ones in your car.</p><a class="btn btn-main" href="#/">Find an event</a></div>`}
+    ${next ? nextRide(next.event, { kind: kind(next), offer: next.offer }) : ''}
+    ${rest.length ? `<div class="section">${rest.map(t => eventRow(t.event, status(t))).join('')}</div>` : ''}
+    ${past.length ? `<section class="section"><button class="btn btn-quiet" data-action="more" data-id="past" data-key="past" aria-expanded="${!!state.more.past}">${state.more.past ? 'Hide past rides' : 'Past rides'}</button>
+      ${state.more.past ? past.map(({ event, request, offer }) =>
+        lineRow(event, event.name, request ? `Rode with ${firstName(offer?.driverName) || 'someone'}` : `Drove ${plural(ridersFor(offer.id).filter(r => r.status === 'accepted').length, 'person', 'people')}`)).join('') : ''}</section>` : ''}</div>`;
 }
 
-function tripRow({ event, offer, request }) {
-  const link = `#/event/${encodeURIComponent(event.id)}`, open = openSeats(event.id);
-  const gone = request && (!offer || request.status === 'declined');
-  return `<article class="trip"><a class="trip-photo ${event.id === state.eventId ? 'vt-photo' : ''}" href="${link}" tabindex="-1" aria-hidden="true">${eventArt(event, '(max-width: 700px) 100vw, 340px')}</a>
-    <div><h2><a href="${link}">${esc(event.name)}</a></h2><p class="trip-when">${fmtWhen(event.date)}</p>
-      ${gone ? `<p class="who">${offer ? `${esc(firstName(offer.driverName))} couldn't take you` : 'That ride was cancelled'}</p>
-          <a class="btn btn-line" href="${link}">${open ? `See ${plural(open, 'open seat')}` : 'Look for another car'}</a>`
-        : myRoute(event, { kind: request ? request.status : 'driving', offer })}</div></article>`;
+function nextRide(event, plan) {
+  return `<a class="trip" href="#/event/${encodeURIComponent(event.id)}"><div class="trip-photo ${event.id === state.eventId ? 'vt-photo' : ''}">${eventArt(event, '(max-width: 1000px) 100vw, 560px')}</div>
+    <div><h2>${esc(event.name)}</h2><p class="trip-when">${fmtWhen(event.date)}</p>${myRoute(event, plan)}</div></a>`;
 }
 
 // ── Page: inbox ───────────────────────────────────────────────────────────
 
 function renderInbox() {
   const waiting = pendingAsks();
-  const soon = state.events.filter(e => isUpcoming(e) && toDate(e.date) - Date.now() < 48 * 36e5 && ['driving', 'accepted'].includes(myPlan(e.id)?.kind));
-  const news = [
-    ...state.sent.filter(r => r.status !== 'pending').map(r => {
-      const driver = esc(firstName(state.offers.find(o => o.id === r.offerId)?.driverName) || 'The driver');
-      return { r, text: r.status === 'accepted' ? `${driver} saved you a seat` : `${driver} couldn't take you` };
-    }),
-    ...state.received.filter(r => r.status !== 'pending').map(r => ({ r, text: `You ${r.status === 'accepted' ? 'said yes to' : 'declined'} ${esc(r.fromUserName)}` })),
-  ].filter(n => eventFor(n.r)).sort((a, b) => toDate(b.r.timestamp) - toDate(a.r.timestamp)).slice(0, 20);
-
-  const sections = [
-    waiting.length && ['Waiting for your answer', waiting.map(r => askRow(r, true)).join('')],
-    soon.length && ['Coming up', soon.map(e => eventRow(e, fmtWhen(e.date), seatSummary(e))).join('')],
-    news.length && ['Earlier', news.map(({ r, text }) => `<a class="row" href="#/event/${encodeURIComponent(r.eventId)}">
-      <div class="row-photo">${eventArt(eventFor(r), '148px')}</div>
-      <div class="row-text"><h3>${text}</h3><p>${esc(eventFor(r).name)}</p><p>${fmtRelative(r.timestamp)}</p></div></a>`).join('')],
-  ].filter(Boolean);
-  return `<div class="wrap page"><h1>Inbox</h1>${sections.length
-    ? sections.map(([title, rows], i) => `<section ${i ? 'class="section"' : ''}><h2 class="lines-title">${title}</h2>${rows}</section>`).join('')
-    : `<div class="empty"><h2>Nothing yet</h2><p>When someone asks for a seat in your car, or a driver answers you, it lands here.</p></div>`}</div>`;
+  const answers = state.sent.filter(r => r.status !== 'pending' && eventFor(r)).sort((a, b) => toDate(b.timestamp) - toDate(a.timestamp)).map(r => {
+    const driver = firstName(state.offers.find(o => o.id === r.offerId)?.driverName) || 'The driver';
+    return lineRow(eventFor(r), r.status === 'accepted' ? `${driver} saved you a seat` : `${driver} couldn't take you`, eventFor(r).name);
+  });
+  return `<div class="wrap page"><div class="narrow"><h1>Inbox</h1>
+    ${waiting.map(r => askRow(r, true)).join('')}
+    ${answers.length ? `<section ${waiting.length ? 'class="section"' : ''}>${waiting.length ? '<h2>Earlier</h2>' : ''}
+      ${answers.slice(0, state.more.inbox ? 30 : 4).join('')}
+      ${answers.length > 4 && !state.more.inbox ? '<button class="btn btn-quiet" data-action="more" data-id="inbox">Show older</button>' : ''}</section>` : ''}
+    ${waiting.length || answers.length ? '' : '<div class="empty"><h2>Nothing yet</h2><p>Requests for your car, and answers from drivers, land here.</p></div>'}</div></div>`;
 }
 
 // ── Page: rewards ─────────────────────────────────────────────────────────
@@ -767,32 +726,28 @@ function renderRewards() {
   const have = state.profile.credits || 0;
   const orders = [...state.redemptions].sort((a, b) => toDate(b.createdAt) - toDate(a.createdAt));
   return `<div class="wrap page"><h1>Rewards</h1>
-    <p class="balance">You have <b class="num"><span data-credits>${shownCredits ?? have}</span> credits</b>. You earn 10 for every person you say yes to.</p>
+    <div class="balance"><h2 class="num"><span data-credits>${shownCredits ?? have}</span> credits</h2><p>Earn 10 for each person you drive.</p></div>
     <div class="rewards">${SHOP_ITEMS.map(item => {
-      const short = item.credits - have;
-      return `<article class="reward">
-        <div class="reward-photo">${rewardArt(item.id)}</div>
-        <h2>${item.name}</h2><p class="num">${item.credits} credits${short > 0 ? `, ${short} to go` : ''}</p>
-        ${short > 0 ? `<div class="togo" aria-hidden="true"><i style="width:calc((100% - 10px) * ${have / item.credits})"></i></div>`
-          : state.confirm === `redeem:${item.id}` ? slider({ action: 'redeem', id: String(item.id), label: `Slide to spend ${item.credits}`, done: "It's yours", name: `Spend ${item.credits} credits on ${item.name}` })
-          : `<button class="btn btn-main" data-action="want" data-id="${item.id}" data-key="want-${item.id}" aria-label="Redeem ${item.name}">Redeem</button>`}
-      </article>`;
+      const canHave = have >= item.credits, body = `<div class="reward-photo">${rewardArt(item.id)}</div><h3>${item.name}</h3>`;
+      if (!canHave) return `<article class="reward far">${body}<p class="num">${item.credits} credits</p></article>`;
+      return state.confirm === `redeem:${item.id}`
+        ? `<article class="reward">${body}${slider({ action: 'redeem', id: String(item.id), label: `Slide to spend ${item.credits}`, done: "It's yours", name: `Spend ${item.credits} credits on ${item.name}` })}</article>`
+        : `<button class="reward" data-action="want" data-id="${item.id}" data-key="want-${item.id}">${body}<p class="num">Redeem for ${item.credits}</p></button>`;
     }).join('')}</div>
-    ${orders.length ? `<section class="section narrow"><h2>What you've redeemed</h2><dl class="facts">${orders.map(o => `
+    ${orders.length ? `<section class="section narrow"><h2>Redeemed</h2><dl class="facts">${orders.map(o => `
       <div><dt>${esc(SHOP_ITEMS.find(i => String(i.id) === o.itemId)?.name || 'Reward')}, ${fmtDate(o.createdAt)}</dt>
         <dd>${o.status === 'pending' ? 'Being prepared' : esc(capitalize(o.status))}</dd></div>`).join('')}</dl></section>` : ''}</div>`;
 }
 
 // ── Page: you ─────────────────────────────────────────────────────────────
 
-const ROLE_NAMES = { student: 'Student', staff: 'Staff or faculty', studentRep: 'Student rep or club organizer' };
 const YEARS = ['Freshman', 'Sophomore', 'Junior', 'Senior', 'Graduate Student', 'Faculty / Staff'];
 
 function renderMe() {
   const p = state.profile;
   const waiting = p.role === 'student' && p.requestedRole && p.requestedRole !== 'student';
   const done = r => r.status === 'accepted' && eventFor(r) && !isUpcoming(eventFor(r));
-  const head = `<div class="me-head"><h1>${esc(p.name)}</h1><p>${esc(p.email)}</p></div>`;
+  const head = `<div class="me-head"><h1>${esc(p.name)}</h1><p>${esc(p.year ? `${p.year} at ${p.school}` : p.school)}</p></div>`;
   if (state.editing) return `<div class="wrap page"><div class="narrow">${head}<form class="form" data-form="profile">
       <label class="field">Name<input type="text" id="me-name" maxlength="80" required value="${esc(p.name)}" /></label>
       <label class="field">School<input type="text" id="me-school" maxlength="120" required value="${esc(p.school)}" /></label>
@@ -800,15 +755,13 @@ function renderMe() {
       <div class="actions" style="margin-top:4px"><button class="btn btn-main" type="submit">Save</button><button class="btn btn-line" type="button" data-action="edit-profile">Cancel</button></div>
     </form></div></div>`;
   return `<div class="wrap page"><div class="narrow">${head}
-    ${waiting ? `<p class="note" style="margin-bottom:22px">You asked to post events as a ${ROLE_NAMES[p.requestedRole]?.toLowerCase()}. Someone at your school still needs to approve it.</p>` : ''}
+    ${waiting ? `<p class="approval">Your school still needs to approve you to post events.</p>` : ''}
     <dl class="facts">
-      <div><dt>School</dt><dd>${esc(p.school)}</dd></div>
-      <div><dt>Year</dt><dd>${esc(p.year || 'Not set')}</dd></div>
-      <div><dt>Role</dt><dd>${ROLE_NAMES[p.role] || 'Student'}</dd></div>
       <div><dt>People you've driven</dt><dd class="num">${state.received.filter(done).length}</dd></div>
       <div><dt>Rides you've taken</dt><dd class="num">${state.sent.filter(done).length}</dd></div>
     </dl>
-    <div class="actions"><button class="btn btn-line" data-action="edit-profile">Edit details</button><button class="btn btn-line" data-action="sign-out">Sign out</button></div></div></div>`;
+    <div class="actions"><button class="btn btn-line" data-action="edit-profile">Edit details</button><button class="btn btn-quiet" data-action="sign-out">Sign out</button></div>
+    <p class="hint">${esc(p.email)}</p></div></div>`;
 }
 
 async function saveProfile() {
@@ -887,7 +840,7 @@ function confirmed(key) {
 }
 
 const ACTIONS = {
-  'toggle-filters': () => { state.filter.open = !state.filter.open; rerender(); },
+  'more':          d => { state.more[d.id] = !state.more[d.id]; rerender(); },
   'clear-filter':  () => { state.filter = { query: '', seats: 'all', tag: '' }; render(); },
   'open-offer':    () => { state.offer.open = true; rerender(); $('offer-note').focus(); },
   'close-offer':   () => { state.offer.open = false; rerender(); },
@@ -938,7 +891,6 @@ document.addEventListener('input', e => {
   else if (e.target.id === 'find-seats') state.filter.seats = e.target.value;
   else if (e.target.id === 'offer-note') {
     state.offer.note = e.target.value;
-    $('offer-route').innerHTML = offerRoute(state.events.find(ev => ev.id === state.eventId));
     return;
   }
   else return;
@@ -1154,14 +1106,6 @@ function fmtWhen(ts) {
   return `${day} at ${fmtTime(d)}`;
 }
 function fmtDate(ts) { return toDate(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
-function fmtRelative(ts) {
-  const secs = (Date.now() - toDate(ts)) / 1000;
-  if (secs < 60)    return 'Just now';
-  if (secs < 3600)  return `${Math.floor(secs / 60)} min ago`;
-  if (secs < 86400) return `${plural(Math.floor(secs / 3600), 'hour')} ago`;
-  if (secs < 7 * 86400) return `${plural(Math.floor(secs / 86400), 'day')} ago`;
-  return fmtDate(ts);
-}
 
 // ── Messages ──────────────────────────────────────────────────────────────
 

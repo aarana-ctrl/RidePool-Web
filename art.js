@@ -6,9 +6,6 @@ function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, c =>
     ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 }
-function initials(name) {
-  return (name || '?').trim().split(/\s+/).map(w => [...w][0]).slice(0, 2).join('').toUpperCase();
-}
 function hash(text) { return [...String(text)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7); }
 
 // ── Icons ─────────────────────────────────────────────────────────────────
@@ -24,7 +21,6 @@ const ICONS = {
   back:     '<path d="M19 12H5.500M11 6l-6 6 6 6"/>',
   forward:  '<path d="M5 12h13M13 6l6 6-6 6"/>',
   check:    '<path d="m5 12.5 4.5 4.500L19 7.5"/>',
-  filter:   '<path d="M5 8h14M8 12.5h8M10.5 17h3"/>',
 };
 function icon(name) {
   return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -35,14 +31,13 @@ function icon(name) {
 // `drawnFor` is how long ago it started drawing itself, in ms, or null.
 
 function route({ sure, from, to, drawnFor = null }) {
-  const end = ({ title, sub }) => `<div><b>${esc(title)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>`;
   return `<div class="route ${sure ? '' : 'route-wait'}">
-    <div class="route-ends">${end(from)}${end(to)}</div>
+    <div class="route-ends"><b>${esc(from)}</b><b>${esc(to)}</b></div>
     <div class="route-line ${drawnFor === null ? '' : 'draw'}" ${drawnFor ? `style="--so-far:-${Math.round(drawnFor)}ms"` : ''} aria-hidden="true"><i></i></div></div>`;
 }
 
 // ── Seats ─────────────────────────────────────────────────────────────────
-// One dot each: 'open' | 'taken' | 'asking' | 'you' | 'you-waiting'.
+// One dot each: 'open' | 'taken' | 'asking'.
 
 function seatDots(seats, label, isNew = () => false) {
   return `<span class="seats" role="img" aria-label="${esc(label)}">${seats.map((s, i) =>
