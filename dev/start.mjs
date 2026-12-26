@@ -1,5 +1,7 @@
 // Seeds the emulators, then serves the site at http://localhost:5173/?emulator
 import { createServer } from 'node:http';
+import { connect, createServer as createRelay } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { readFile } from 'node:fs/promises';
 import { extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,3 +20,20 @@ createServer(async (req, res) => {
     res.end(body);
   } catch { res.writeHead(404).end('Not found'); }
 }).listen(PORT, 'localhost', () => console.log(`Open http://localhost:${PORT}/?emulator`));
+
+// An iPhone can't open this Mac's localhost, so pass its connections along (ports
+// match RidePool/Demo.swift). Only the iPhone's own cable is let in, never Wi-Fi:
+// a cable link is the one that gives itself a 169.254 address.
+const plain = address => address?.replace(/^::ffff:|%.*$/g, '');
+const overCable = address => Object.values(networkInterfaces()).some(link =>
+  link.some(a => a.address.startsWith('169.254.')) && link.some(a => plain(a.address) === plain(address)));
+
+for (const [open, port] of [[5174, PORT], [9199, 9099], [8185, 8085]]) {
+  createRelay(phone => {
+    if (!overCable(phone.localAddress)) return phone.destroy();
+    const demo = connect(port, 'localhost');
+    phone.on('error', () => demo.destroy()).on('close', () => demo.destroy());
+    demo.on('error', () => phone.destroy()).on('close', () => phone.destroy());
+    phone.pipe(demo).pipe(phone);
+  }).listen(open);
+}
