@@ -23,10 +23,11 @@ createServer(async (req, res) => {
 
 // An iPhone can't open this Mac's localhost, so pass its connections along (ports
 // match RidePool/Demo.swift). Only the iPhone's own cable is let in, never Wi-Fi:
-// a cable link is the one that gives itself a 169.254 address.
+// macOS gives a cable two links, anri* and one with a 169.254 address, and the
+// iPhone may use either.
 const plain = address => address?.replace(/^::ffff:|%.*$/g, '');
-const overCable = address => Object.values(networkInterfaces()).some(link =>
-  link.some(a => a.address.startsWith('169.254.')) && link.some(a => plain(a.address) === plain(address)));
+const overCable = address => Object.entries(networkInterfaces()).some(([name, link]) =>
+  (name.startsWith('anri') || link.some(a => a.address.startsWith('169.254.'))) && link.some(a => plain(a.address) === plain(address)));
 
 for (const [open, port] of [[5174, PORT], [9199, 9099], [8185, 8085]]) {
   createRelay(phone => {
